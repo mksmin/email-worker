@@ -2,29 +2,33 @@ package main
 
 import (
 	"context"
+	"email-worker/app/internal/config"
 	"log"
 	"os"
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
-	"github.com/aws/aws-sdk-go-v2/config"
+	awsconfig "github.com/aws/aws-sdk-go-v2/config"
 	"github.com/aws/aws-sdk-go-v2/service/sesv2"
 	"github.com/aws/aws-sdk-go-v2/service/sesv2/types"
 )
 
 func main() {
+	appCfg, err := config.Load()
+	if err != nil {
+		log.Fatal(err)
+	}
+
 	ctx, cancel := context.WithTimeout(
 		context.Background(),
 		15*time.Second,
 	)
 	defer cancel()
 
-	cfg, err := config.LoadDefaultConfig(
+	cfg, err := awsconfig.LoadDefaultConfig(
 		ctx,
-		config.WithRegion(
-			os.Getenv(
-				"POSTBOX_REGION",
-			),
+		awsconfig.WithRegion(
+			appCfg.Postbox.Region,
 		),
 	)
 	if err != nil {
@@ -35,16 +39,14 @@ func main() {
 		cfg,
 		func(o *sesv2.Options) {
 			o.BaseEndpoint = aws.String(
-				os.Getenv(
-					"POSTBOX_ENDPOINT"),
+				appCfg.Postbox.Endpoint,
 			)
 		},
 	)
 
 	input := &sesv2.SendEmailInput{
 		FromEmailAddress: aws.String(
-			os.Getenv(
-				"EMAIL_FROM"),
+			appCfg.Postbox.From,
 		),
 		Destination: &types.Destination{
 			ToAddresses: []string{
