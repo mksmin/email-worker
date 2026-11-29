@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"email-worker/app/internal/config"
+	"email-worker/app/internal/postbox"
 	"log"
 	"os"
 	"time"
@@ -10,7 +11,6 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws"
 	awsconfig "github.com/aws/aws-sdk-go-v2/config"
 	"github.com/aws/aws-sdk-go-v2/service/sesv2"
-	"github.com/aws/aws-sdk-go-v2/service/sesv2/types"
 )
 
 func main() {
@@ -44,52 +44,22 @@ func main() {
 		},
 	)
 
-	input := &sesv2.SendEmailInput{
-		FromEmailAddress: aws.String(
-			appCfg.Postbox.From,
-		),
-		Destination: &types.Destination{
-			ToAddresses: []string{
-				os.Getenv("EMAIL_TO"),
-			},
-		},
+	sender := postbox.NewSender(
+		client,
+		appCfg.Postbox.From,
+	)
 
-		Content: &types.EmailContent{
-			Simple: &types.Message{
-				Subject: &types.Content{
-					Data: aws.String(
-						"Email Worker Teset",
-					),
-					Charset: aws.String(
-						"UTF-8",
-					),
-				},
-				Body: &types.Body{
-					Text: &types.Content{
-						Data: aws.String(
-							"First letter from GO!",
-						),
-						Charset: aws.String(
-							"UTF-8",
-						),
-					},
-				},
-			},
-		},
-	}
-	result, err := client.SendEmail(
+	messageID, err := sender.Send(
 		ctx,
-		input,
+		os.Getenv(
+			"EMAIL_TO",
+		),
+		"Email Worker Test",
+		"Second letter from GO!",
 	)
 
 	if err != nil {
 		log.Fatal(err)
 	}
-
-	log.Printf(
-		"Email accepted: %s",
-		aws.ToString(
-			result.MessageId,
-		),
-	)
+	log.Printf("Email accepted: %s", messageID)
 }
