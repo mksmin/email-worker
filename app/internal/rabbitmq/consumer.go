@@ -2,6 +2,7 @@ package rabbitmq
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
@@ -85,4 +86,82 @@ func waitBeforeSend(
 	case <-timer.C:
 		return nil
 	}
+}
+
+func (c *Consumer) process(
+	ctx context.Context,
+	delivery amqp.Delivery,
+) error {
+	err := waitBeforeSend(ctx)
+	if err != nil {
+		return err
+	}
+
+	messageCtx, cancel := context.WithTimeout(
+		ctx,
+		15*time.Second,
+	)
+	defer cancel()
+
+	_, err = c.handler.Handle(
+		messageCtx,
+		delivery.Body,
+	)
+	if err != nil {
+		return fmt.Errorf(
+			"handle email delivery: %w", err,
+		)
+	}
+
+	err = delivery.Ack(false)
+	if err != nil {
+		return fmt.Errorf(
+			"ack email delivery: %w", err,
+		)
+	}
+
+	return nil
+}
+
+func (c *Consumer) Run(
+	ctx context.Context,
+) error {
+	consumerCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+
+	deliveries, err := c.subscribe(
+		consumerCtx,
+	)
+	if err != nil {
+		return err
+	}
+
+	var processErr error
+
+	for delivery := range deliveries {
+		if consumerCtx.Err() != nil {
+			continue
+		}
+
+		processErr = c.process(
+			consumerCtx,
+			delivery,
+		)
+		if processErr != nil {
+			cancel()
+		}
+	}
+
+	if processErr != nil {
+		return processErr
+	}
+
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+
+	return errors.New(
+		"RabbitMQ deliveries channel closed unexpectedly",
+	)
+
 }
