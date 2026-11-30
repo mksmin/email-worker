@@ -67,12 +67,15 @@ func TestConsumerProcessCanceledContext(
 }
 
 type fakeAcknowledger struct {
-	ackCalls    int
-	nackCalls   int
-	rejectCalls int
-	ackTag      uint64
-	ackMultiple bool
-	ackErr      error
+	ackCalls      int
+	nackCalls     int
+	rejectCalls   int
+	ackTag        uint64
+	ackMultiple   bool
+	ackErr        error
+	rejectTag     uint64
+	rejectRequeue bool
+	rejectErr     error
 }
 
 func (a *fakeAcknowledger) Ack(
@@ -100,7 +103,9 @@ func (a *fakeAcknowledger) Reject(
 	requeue bool,
 ) error {
 	a.rejectCalls++
-	return nil
+	a.rejectTag = tag
+	a.rejectRequeue = requeue
+	return a.rejectErr
 }
 
 func TestConsumerProcessSuccess(
@@ -262,6 +267,147 @@ func TestConsumerProcessAckError(
 	if acknowledger.ackCalls != 1 {
 		t.Fatalf(
 			"got %d ACK calls, want 1",
+			acknowledger.ackCalls,
+		)
+	}
+}
+
+func TestConsumerProcessPermanentError(
+	t *testing.T,
+) {
+	handler := &fakeHandler{
+		err: classifiedTestError{
+			permanent: true,
+		},
+	}
+	acknowledger := &fakeAcknowledger{}
+	consumer := NewConsumer(
+		nil,
+		"email.send",
+		handler,
+	)
+
+	delivery := amqp.Delivery{
+		Acknowledger: acknowledger,
+		DeliveryTag:  42,
+		Body:         []byte("test payload"),
+	}
+
+	err := consumer.process(
+		context.Background(),
+		delivery,
+	)
+	if err != nil {
+		t.Fatalf(
+			"unexpected error: %v",
+			err,
+		)
+	}
+
+	if handler.calls != 1 {
+		t.Fatalf(
+			"got %d  handler calls, want 1",
+			handler.calls,
+		)
+	}
+
+	if acknowledger.rejectCalls != 1 {
+		t.Fatalf(
+			"got %d Reject calls, want 1",
+			acknowledger.rejectCalls,
+		)
+	}
+	if acknowledger.rejectTag != delivery.DeliveryTag {
+		t.Fatalf(
+			"got Reject tag %d, want %d",
+			acknowledger.rejectTag,
+			delivery.DeliveryTag,
+		)
+	}
+
+	if acknowledger.rejectRequeue {
+		t.Fatal(
+			"expected Reject with requeue=false",
+		)
+	}
+
+	if acknowledger.ackCalls != 0 || acknowledger.nackCalls != 0 {
+		t.Fatal(
+			"unexpected ACK or NACK",
+		)
+	}
+}
+
+func TestConsumerProcessRejectError(
+	t *testing.T,
+) {
+	handlerErr := classifiedTestError{
+		permanent: true,
+	}
+	rejectErr := errors.New(
+		"reject failed",
+	)
+
+	handler := &fakeHandler{
+		err: handlerErr,
+	}
+	acknowledger := &fakeAcknowledger{
+		rejectErr: rejectErr,
+	}
+	consumer := NewConsumer(
+		nil,
+		"email.send",
+		handler,
+	)
+
+	delivery := amqp.Delivery{
+		Acknowledger: acknowledger,
+		DeliveryTag:  42,
+		Body:         []byte("test payload"),
+	}
+
+	err := consumer.process(
+		context.Background(),
+		delivery,
+	)
+
+	if !errors.Is(
+		err,
+		handlerErr,
+	) {
+		t.Fatalf(
+			"handler error not preserved: %v",
+			err,
+		)
+	}
+
+	if !errors.Is(
+		err,
+		rejectErr,
+	) {
+		t.Fatalf(
+			"Reject error not preserved: %v",
+			err,
+		)
+	}
+
+	if handler.calls != 1 {
+		t.Fatalf(
+			"got %d handler calls, want 1",
+			handler.calls,
+		)
+	}
+
+	if acknowledger.rejectCalls != 1 {
+		t.Fatalf(
+			"got %d Reject calls, want 1",
+			acknowledger.rejectCalls,
+		)
+	}
+
+	if acknowledger.ackCalls != 0 {
+		t.Fatalf(
+			"got %d ACK calls, want 0",
 			acknowledger.ackCalls,
 		)
 	}
