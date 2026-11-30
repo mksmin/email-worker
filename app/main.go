@@ -6,11 +6,12 @@ import (
 	"email-worker/app/internal/email"
 	"email-worker/app/internal/postbox"
 	"email-worker/app/internal/rabbitmq"
-	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"os"
-	"time"
+	"os/signal"
+	"syscall"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	awsconfig "github.com/aws/aws-sdk-go-v2/config"
@@ -18,6 +19,13 @@ import (
 )
 
 func run() error {
+	ctx, stop := signal.NotifyContext(
+		context.Background(),
+		os.Interrupt,
+		syscall.SIGTERM,
+	)
+	defer stop()
+
 	appCfg, err := config.Load()
 	if err != nil {
 		return err
@@ -74,11 +82,24 @@ func run() error {
 		"RabbitMQ queue ready %s", queue.Name,
 	)
 
-	ctx, cancel := context.WithTimeout(
-		context.Background(),
-		15*time.Second,
+	dedQueue, err := ch.QueueDeclare(
+		queue.Name+".dlq",
+		true,
+		false,
+		false,
+		false,
+		nil,
 	)
-	defer cancel()
+	if err != nil {
+		return fmt.Errorf(
+			"declare dead-letter queue: %w", err,
+		)
+	}
+
+	log.Printf(
+		"RabbitMQ dead-letter queue ready %s",
+		dedQueue.Name,
+	)
 
 	cfg, err := awsconfig.LoadDefaultConfig(
 		ctx,
@@ -106,28 +127,26 @@ func run() error {
 
 	handler := email.NewHandler(sender)
 
-	task := email.Task{
-		ID: "manual-test-1",
-		To: os.Getenv(
-			"EMAIL_TO",
-		),
-		Subject: "Email Worker Test",
-		Body:    "Letter through Handler!",
+	consumer := rabbitmq.NewConsumer(
+		ch,
+		queue.Name,
+		handler,
+	)
+
+	log.Printf(
+		"Starting email consumer: queue=%s", queue.Name,
+	)
+
+	err = consumer.Run(ctx)
+	if ctx.Err() != nil && errors.Is(
+		err,
+		context.Canceled,
+	) {
+		log.Print("Email worker stopped")
+		return nil
 	}
 
-	data, err := json.Marshal(task)
-
-	if err != nil {
-		return err
-	}
-
-	messageID, err := handler.Handle(ctx, data)
-	if err != nil {
-		return err
-	}
-	log.Printf("Email accepted: %s", messageID)
-
-	return nil
+	return err
 }
 
 func main() {
