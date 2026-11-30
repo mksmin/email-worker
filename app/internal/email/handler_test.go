@@ -103,6 +103,20 @@ func TestHandlerHandleInvalidJSON(
 		)
 	}
 
+	invalidErr, ok := errors.AsType[*InvalidTaskError](err)
+	if !ok {
+		t.Fatalf(
+			"got error %T, want *InvalidTaskError",
+			err,
+		)
+	}
+
+	if !invalidErr.Permanent() {
+		t.Fatal(
+			"expected a permanent task error",
+		)
+	}
+
 	if sender.calls != 0 {
 		t.Fatalf(
 			"got %d send calls, want 0", sender.calls,
@@ -133,6 +147,21 @@ func TestHandlerHandleInvalidTask(
 			"expected an error for empty subject",
 		)
 	}
+
+	invalidErr, ok := errors.AsType[*InvalidTaskError](err)
+	if !ok {
+		t.Fatalf(
+			"got error %T, want *InvalidTaskError",
+			err,
+		)
+	}
+
+	if !invalidErr.Permanent() {
+		t.Fatal(
+			"expected a permanent task error",
+		)
+	}
+
 	if sender.calls != 0 {
 		t.Fatalf(
 			"got %d send calls, want 0", sender.calls,
@@ -166,6 +195,14 @@ func TestHandlerHandleSenderError(
 			"got error %v, want %v", err, wantErr,
 		)
 	}
+
+	_, ok := errors.AsType[*InvalidTaskError](err)
+	if ok {
+		t.Fatal(
+			"sender error classified as an invalid task",
+		)
+	}
+
 	if messageID != "" {
 		t.Fatalf(
 			"got message ID %q, want empty string", messageID,

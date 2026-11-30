@@ -38,14 +38,18 @@ func (h *Handler) Handle(
 ) {
 	task, err := DecodeTask(data)
 	if err != nil {
-		return "", err
+		return "", &InvalidTaskError{
+			Err: err,
+		}
 	}
 
 	err = task.Validate()
 	if err != nil {
-		return "", fmt.Errorf(
-			"validate email task: %w", err,
-		)
+		return "", &InvalidTaskError{
+			fmt.Errorf(
+				"validate email task: %w", err,
+			),
+		}
 	}
 
 	return h.sender.Send(
