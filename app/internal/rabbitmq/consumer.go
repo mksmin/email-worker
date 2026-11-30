@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"time"
 
 	amqp "github.com/rabbitmq/amqp091-go"
@@ -108,8 +109,31 @@ func (c *Consumer) process(
 		delivery.Body,
 	)
 	if err != nil {
+		if isPermanent(err) {
+			rejectErr := delivery.Reject(false)
+			if rejectErr != nil {
+				return errors.Join(
+					fmt.Errorf(
+						"handle email delivery: %w", err,
+					),
+					fmt.Errorf(
+						"reject email delivery: %w", rejectErr,
+					),
+				)
+			}
+
+			log.Printf(
+				"Rejected invalid email task: delivery_tag=%d reason=%v",
+				delivery.DeliveryTag,
+				err,
+			)
+
+			return nil
+		}
+
 		return fmt.Errorf(
-			"handle email delivery: %w", err,
+			"handle email delivery: %w",
+			err,
 		)
 	}
 
