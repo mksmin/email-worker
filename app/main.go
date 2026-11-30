@@ -82,7 +82,7 @@ func run() error {
 		"RabbitMQ queue ready %s", queue.Name,
 	)
 
-	dedQueue, err := ch.QueueDeclare(
+	deadQueue, err := ch.QueueDeclare(
 		queue.Name+".dlq",
 		true,
 		false,
@@ -98,7 +98,44 @@ func run() error {
 
 	log.Printf(
 		"RabbitMQ dead-letter queue ready %s",
-		dedQueue.Name,
+		deadQueue.Name,
+	)
+
+	deadExchange := queue.Name + ".dlx"
+
+	err = ch.ExchangeDeclare(
+		deadExchange,
+		"direct",
+		true,
+		false,
+		false,
+		false,
+		nil,
+	)
+	if err != nil {
+		return fmt.Errorf(
+			"declare dead-letter exchange: %w", err,
+		)
+	}
+
+	err = ch.QueueBind(
+		deadQueue.Name,
+		deadQueue.Name,
+		deadExchange,
+		false,
+		nil,
+	)
+	if err != nil {
+		return fmt.Errorf(
+			"bind dead-letter queue: %w",
+			err,
+		)
+	}
+
+	log.Printf(
+		"RabbitMQ dead-letter route ready: %s -> %s",
+		deadExchange,
+		deadQueue.Name,
 	)
 
 	cfg, err := awsconfig.LoadDefaultConfig(
