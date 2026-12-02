@@ -53,7 +53,7 @@ func TestHandlerHandle(
 	"subject": "Test",
 	"body": "Hello!"
 }`)
-	messageID, err := handler.Handle(ctx, data)
+	taskID, messageID, err := handler.Handle(ctx, data)
 	if err != nil {
 		t.Fatalf(
 			"unexpected error: %v", err,
@@ -63,6 +63,12 @@ func TestHandlerHandle(
 	if sender.calls != 1 {
 		t.Fatalf(
 			"got %d send calls, want 1", sender.calls,
+		)
+	}
+
+	if taskID != "task-123" {
+		t.Fatalf(
+			"got task ID %q, want task-123", taskID,
 		)
 	}
 
@@ -93,13 +99,21 @@ func TestHandlerHandleInvalidJSON(
 	sender := &fakeSender{}
 	handler := NewHandler(sender)
 
-	_, err := handler.Handle(
+	taskID, messageID, err := handler.Handle(
 		context.Background(),
 		[]byte("{"),
 	)
 	if err == nil {
 		t.Fatal(
 			"expected an error for invalid JSON",
+		)
+	}
+
+	if taskID != "" || messageID != "" {
+		t.Fatalf(
+			"got task ID %q and message ID %q, want empty IDs",
+			taskID,
+			messageID,
 		)
 	}
 
@@ -138,13 +152,24 @@ func TestHandlerHandleInvalidTask(
 		"body": "Hello!"
 	}`)
 
-	_, err := handler.Handle(
+	taskID, messageID, err := handler.Handle(
 		context.Background(),
 		data,
 	)
 	if err == nil {
 		t.Fatal(
 			"expected an error for empty subject",
+		)
+	}
+
+	if taskID != "task-123" {
+		t.Fatalf(
+			"got task ID %q, want task-123", taskID,
+		)
+	}
+	if messageID != "" {
+		t.Fatalf(
+			"got message ID %q, want empty string", messageID,
 		)
 	}
 
@@ -185,7 +210,7 @@ func TestHandlerHandleSenderError(
 		"body": "Hello!"
 	}`)
 
-	messageID, err := handler.Handle(
+	taskID, messageID, err := handler.Handle(
 		context.Background(),
 		data,
 	)
@@ -193,6 +218,12 @@ func TestHandlerHandleSenderError(
 	if !errors.Is(err, wantErr) {
 		t.Fatalf(
 			"got error %v, want %v", err, wantErr,
+		)
+	}
+
+	if taskID != "task-123" {
+		t.Fatalf(
+			"got task ID %q, want task-123", taskID,
 		)
 	}
 

@@ -3,6 +3,8 @@ package rabbitmq
 import (
 	"context"
 	"errors"
+	"io"
+	"log/slog"
 	"testing"
 
 	amqp "github.com/rabbitmq/amqp091-go"
@@ -18,15 +20,16 @@ func (h *fakeHandler) Handle(
 	data []byte,
 ) (
 	string,
+	string,
 	error,
 ) {
 	h.calls++
 
 	if h.err != nil {
-		return "", h.err
+		return "task-123", "", h.err
 	}
 
-	return "message-123", nil
+	return "task-123", "message-123", nil
 }
 
 func TestConsumerProcessCanceledContext(
@@ -37,6 +40,12 @@ func TestConsumerProcessCanceledContext(
 		nil,
 		"email.send",
 		handler,
+		slog.New(
+			slog.NewTextHandler(
+				io.Discard,
+				nil,
+			),
+		),
 	)
 
 	ctx, cancel := context.WithCancel(
@@ -117,6 +126,12 @@ func TestConsumerProcessSuccess(
 		nil,
 		"email.send",
 		handler,
+		slog.New(
+			slog.NewTextHandler(
+				io.Discard,
+				nil,
+			),
+		),
 	)
 
 	delivery := amqp.Delivery{
@@ -182,6 +197,12 @@ func TestConsumerProcessHandlerError(
 		nil,
 		"email.send",
 		handler,
+		slog.New(
+			slog.NewTextHandler(
+				io.Discard,
+				nil,
+			),
+		),
 	)
 
 	delivery := amqp.Delivery{
@@ -234,6 +255,12 @@ func TestConsumerProcessAckError(
 		nil,
 		"email.send",
 		handler,
+		slog.New(
+			slog.NewTextHandler(
+				io.Discard,
+				nil,
+			),
+		),
 	)
 
 	delivery := amqp.Delivery{
@@ -285,6 +312,12 @@ func TestConsumerProcessPermanentError(
 		nil,
 		"email.send",
 		handler,
+		slog.New(
+			slog.NewTextHandler(
+				io.Discard,
+				nil,
+			),
+		),
 	)
 
 	delivery := amqp.Delivery{
@@ -358,6 +391,12 @@ func TestConsumerProcessRejectError(
 		nil,
 		"email.send",
 		handler,
+		slog.New(
+			slog.NewTextHandler(
+				io.Discard,
+				nil,
+			),
+		),
 	)
 
 	delivery := amqp.Delivery{

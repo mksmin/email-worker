@@ -8,7 +8,7 @@ import (
 	"email-worker/app/internal/rabbitmq"
 	"errors"
 	"fmt"
-	"log"
+	"log/slog"
 	"os"
 	"os/signal"
 	"syscall"
@@ -18,7 +18,9 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/sesv2"
 )
 
-func run() error {
+func run(
+	log *slog.Logger,
+) error {
 	ctx, stop := signal.NotifyContext(
 		context.Background(),
 		os.Interrupt,
@@ -41,12 +43,14 @@ func run() error {
 	defer func() {
 		err := conn.Close()
 		if err != nil {
-			log.Printf(
-				"close RabbitMQ connection: %v", err)
+			log.Error(
+				"Close RabbitMQ connection failed",
+				"error", err,
+			)
 		}
 	}()
 
-	log.Print("RabbitMQ connected")
+	log.Info("RabbitMQ connected")
 
 	ch, err := conn.Channel()
 	if err != nil {
@@ -58,8 +62,9 @@ func run() error {
 	defer func() {
 		err := ch.Close()
 		if err != nil {
-			log.Printf(
-				"close RabbitMQ channel: %v", err,
+			log.Error(
+				"Close RabbitMQ channel failed",
+				"error", err,
 			)
 		}
 	}()
@@ -78,8 +83,9 @@ func run() error {
 		)
 	}
 
-	log.Printf(
-		"RabbitMQ queue ready %s", queue.Name,
+	log.Info(
+		"RabbitMQ queue ready",
+		"queue", queue.Name,
 	)
 
 	deadQueue, err := ch.QueueDeclare(
@@ -96,9 +102,9 @@ func run() error {
 		)
 	}
 
-	log.Printf(
-		"RabbitMQ dead-letter queue ready %s",
-		deadQueue.Name,
+	log.Info(
+		"RabbitMQ dead-letter queue ready",
+		"queue", deadQueue.Name,
 	)
 
 	deadExchange := queue.Name + ".dlx"
@@ -132,10 +138,10 @@ func run() error {
 		)
 	}
 
-	log.Printf(
-		"RabbitMQ dead-letter route ready: %s -> %s",
-		deadExchange,
-		deadQueue.Name,
+	log.Info(
+		"RabbitMQ dead-letter route ready",
+		"exchange", deadExchange,
+		"queue", deadQueue.Name,
 	)
 
 	cfg, err := awsconfig.LoadDefaultConfig(
@@ -168,10 +174,12 @@ func run() error {
 		ch,
 		queue.Name,
 		handler,
+		log,
 	)
 
-	log.Printf(
-		"Starting email consumer: queue=%s", queue.Name,
+	log.Info(
+		"Starting email consumer",
+		"queue", queue.Name,
 	)
 
 	err = consumer.Run(ctx)
@@ -179,7 +187,7 @@ func run() error {
 		err,
 		context.Canceled,
 	) {
-		log.Print("Email worker stopped")
+		log.Info("Email worker stopped")
 		return nil
 	}
 
@@ -187,8 +195,19 @@ func run() error {
 }
 
 func main() {
-	err := run()
+	logger := slog.New(
+		slog.NewJSONHandler(
+			os.Stdout,
+			nil,
+		),
+	)
+	err := run(logger)
 	if err != nil {
-		log.Fatal(err)
+		logger.Error(
+			"Email worker failed",
+			"error",
+			err,
+		)
+		os.Exit(1)
 	}
 }
