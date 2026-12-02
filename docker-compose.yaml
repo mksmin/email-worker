@@ -1,0 +1,11 @@
+name: email-worker
+
+services:
+  email-worker:
+    image: email-worker:dev
+    build:
+      context: .
+      dockerfile: docker-build/Dockerfile
+    env_file:
+      - ./app/.env
+    restart: unless-stopped
